@@ -1,0 +1,338 @@
+---
+title: "RMI fishing efforts"
+author: "Faith Kuuipo Muller"
+format: html
+editor: visual
+---
+
+# Research question
+
+How does tuna fishing effort in the Marshall Islands' Exclusive Economic Zone (EEZ) change in location between El Niño years (2019, 2023) and La Niña years (2021, 2022), and do purse seine and longline vessels respond differently (2017–2025)?
+
+# Setup
+
+```{r}
+#| message: false
+#| warning: false
+
+library(oceandatr)
+library(sf)
+library(terra)
+library(tidyverse)
+library(tidyterra)
+
+# Bigger legend for all maps
+big_legend <- theme(legend.title = element_text(size = 14),
+                    legend.text  = element_text(size = 12),
+                    legend.key.height = unit(1.5, "cm"),
+                    plot.title = element_text(size = 16))
+```
+
+# Data
+
+## Marshall Islands EEZ
+
+The Exclusive Economic Zone (EEZ) is the ocean area where the Marshall Islands has rights to fishing and other resources, which is about 370 km out from its islands. The boundary comes from Marine Regions and is downloaded with the oceandatr package.
+
+```{r}
+rmi <- get_boundary(name = "Marshall Islands")
+
+plot(rmi[, 1], axes = FALSE, main = "Marshall Islands EEZ")
+```
+
+## Projection and grid
+
+I use an equal-area projection centered on the Marshall Islands, so every grid square has the same area. Then I make a 25 km grid covering the EEZ.
+
+```{r}
+# Equal-area projection centered on the Marshall Islands
+rmi_proj <- "+proj=cea +lon_0=167 +lat_ts=9 +datum=WGS84 +units=m +no_defs"
+
+# 25 km grid over the EEZ
+rmi_grid <- get_grid(rmi, resolution = 25000, crs = rmi_proj)
+
+# EEZ outline in the same projection, for drawing on maps
+rmi_eez_proj <- rmi |>
+  st_transform(rmi_proj) |>
+  vect()
+
+plot(rmi_grid, main = "25 km grid", axes = FALSE)
+lines(rmi_eez_proj, col = "orange")
+```
+
+## Fishing effort (test year: 2023)
+
+The fishing effort data comes from Global Fishing Watch (GFW), which estimates fishing from boat tracking (AIS) signals. I used the year 2023 as an example or test year, just to see if it works.
+
+```{r}
+effort_2023 <- get_gfw(rmi_grid,
+                       start_year = 2023,
+                       end_year = 2023,
+                       group_by = "geartype",
+                       summarise = "total_annual_effort")
+
+# See which gear types came back
+names(effort_2023)
+
+# Keep only longline and purse seine (drop "other" fishing boats)
+effort_2023 <- effort_2023[[c("drifting_longlines_2023", "tuna_purse_seines_2023")]]
+
+names(effort_2023)
+```
+
+There are 3 types of fishing gear, but my main focus was the first 2 so I removed the fishing_2023 (it's all other fishing gear that GFW didn't label).
+
+## Two types of tuna fishing vessels
+
+::: {layout-ncol=2}
+![Purse seine: a big net circles a school of tuna, then closes at the bottom like a drawstring bag. (Image: NOAA Fisheries)](images/purse_seine.png)
+
+![Longline: one very long line with many baited hooks hanging off it. (Image: NOAA Fisheries)](images/longline.png)
+:::
+
+I removed the spots right next to the islands where fishing data can be wrong, then mapped where boats fished in 2023.
+
+```{r}
+#| fig-width: 8
+#| fig-height: 4
+
+# 12 nautical mile zone around the atolls (fillHoles also removes the lagoons and water inside)
+rmi_12nm <- get_boundary(name = "Marshall Islands", type = "12nm") |>
+  st_transform(rmi_proj) |>
+  vect() |>
+  fillHoles()
+
+# Remove fishing inside the 12 nm zone
+effort_2023_masked <- mask(effort_2023, mask = rmi_12nm, inverse = TRUE)
+
+# Map longline and purse seine fishing in 2023 (log scale)
+plot(log(effort_2023_masked + 1),
+     main = c("Longline fishing, 2023", "Purse seine fishing, 2023"),
+     axes = FALSE)
+```
+
+In these maps, yellow or bright green means a lot of fishing, blue or dark purple means a little fishing, and white means no fishing, land, or the areas I removed near the islands. The first map shows where longline vessels fished, and the second shows where purse seine vessels fished. Longline vessels fished in a lot of places, but most of their fishing was in the south. Purse seine vessels fished in fewer areas, mostly in the south and southeast.
+
+## Fishing effort: all years (2017–2025)
+
+I repeated the same steps for every year from 2017 to 2025.
+
+```{r}
+years <- 2017:2025
+
+effort_by_year <- lapply(years, function(y) {
+  get_gfw(rmi_grid,
+          start_year = y,
+          end_year = y,
+          group_by = "geartype",
+          summarise = "total_annual_effort") |>
+    mask(mask = rmi_12nm, inverse = TRUE)
+})
+
+names(effort_by_year) <- years
+```
+
+## El Niño index (ONI)
+
+The Oceanic Niño Index (ONI) comes from NOAA's Climate Prediction Center. It measures how much warmer or cooler than normal the central Pacific is. I average it for each year and label each year as El Niño, La Niña, or neutral.
+
+```{r}
+oni <- read.table("https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt",
+                  header = TRUE)
+
+head(oni)
+```
+
+I average the 12 seasonal values for each year. A yearly average of +0.5 or higher is El Niño, −0.5 or lower is La Niña, and anything in between is neutral.
+
+```{r}
+oni_year <- oni |>
+  filter(YR >= 2017, YR <= 2025) |>
+  group_by(year = YR) |>
+  summarise(oni = mean(ANOM)) |>
+  mutate(phase = case_when(
+    oni >= 0.5  ~ "El Niño",
+    oni <= -0.5 ~ "La Niña",
+    TRUE        ~ "Neutral"
+  ))
+
+oni_year
+```
+
+El Niño years were 2019 and 2023, La Niña years were 2021 and 2022, and the rest (2017, 2018, 2020, 2024, and 2025) were neutral, or normal, years.
+
+# Methods and results
+
+## Organizing the data
+
+I group the yearly maps by boat type, so each boat type has one map for every year from 2017 to 2025. Empty squares inside the study area mean no fishing, so I set them to 0. Then I add the two boat types together to get all tuna fishing.
+
+```{r}
+# One stack of 9 yearly maps for each boat type
+purse_seine <- rast(lapply(effort_by_year, function(r) r[[grep("tuna_purse_seines", names(r))]]))
+longline    <- rast(lapply(effort_by_year, function(r) r[[grep("drifting_longlines", names(r))]]))
+
+names(purse_seine) <- years
+names(longline)    <- years
+
+# Empty squares = no fishing, so set them to 0
+purse_seine <- classify(purse_seine, cbind(NA, 0))
+longline    <- classify(longline, cbind(NA, 0))
+
+# Keep only the study area (EEZ, minus the areas next to the islands)
+purse_seine <- purse_seine |> mask(rmi_grid) |> mask(rmi_12nm, inverse = TRUE)
+longline    <- longline    |> mask(rmi_grid) |> mask(rmi_12nm, inverse = TRUE)
+
+# All tuna fishing = purse seine + longline
+all_fishing <- purse_seine + longline
+```
+
+## El Niño and La Niña years
+
+These are the 4 years I compare. The top row is the El Niño years, and the bottom row is the La Niña years. Yellow means more fishing, dark purple means less fishing, and white is the atolls and the water around them that I removed.
+
+```{r}
+#| fig-width: 8
+#| fig-height: 7
+
+# Pick the 4 years and give them clear names
+four_years <- all_fishing[[c("2019", "2023", "2021", "2022")]]
+names(four_years) <- c("2019 (El Niño)", "2023 (El Niño)",
+                       "2021 (La Niña)", "2022 (La Niña)")
+
+ggplot() +
+  geom_spatraster(data = four_years) +
+  geom_spatvector(data = rmi_eez_proj, fill = NA) +
+  facet_wrap(~lyr, ncol = 2) +
+  scale_fill_viridis_c(limits = c(0, 50),
+                       breaks = c(0, 10, 20, 30, 40, 50),
+                       labels = c("0", "10", "20", "30", "40", "50+"),
+                       oob = scales::squish,
+                       na.value = "transparent") +
+  labs(title = "All tuna fishing in El Niño and La Niña years",
+       fill = "Fishing hours") +
+  theme_void() + big_legend
+```
+
+In 2019, an El Niño year, fishing was more spread out, with fewer busy spots than in the other years. One possible reason is that tuna move around more during El Niño, so boats spread out to find them. Tuna can also swim out of the RMI EEZ into nearby countries' waters, like Kiribati and the Federated States of Micronesia, and my data can't see fishing outside the RMI EEZ. In 2023, the other El Niño year, there was a lot of fishing in the south, so most of the red in the south on the next map comes from 2023.
+
+In the La Niña years, 2021 and 2022, there were two busy spots: one in the northeast and one in the south. Both years looked very similar, which means fishing during La Niña went back to the same places. The northeast spot was much busier in La Niña years than in 2023. One possible reason is that during La Niña, the warm water that tuna like stays farther west, closer to the Marshall Islands, so boats can find tuna in more places inside the RMI EEZ.
+
+## Change detection: El Niño vs. La Niña
+
+This is like "spot the difference" between two pictures. I make one average fishing map for the El Niño years (2019, 2023) and one for the La Niña years (2021, 2022). Then I subtract them (El Niño minus La Niña).
+
+- Red means more fishing in El Niño years.
+- Blue means more fishing in La Niña years.
+- White means about the same.
+
+```{r}
+#| fig-width: 8
+#| fig-height: 6
+
+el_nino_years <- c("2019", "2023")
+la_nina_years <- c("2021", "2022")
+
+# All tuna fishing: El Niño minus La Niña
+all_diff <- mean(all_fishing[[el_nino_years]]) - mean(all_fishing[[la_nina_years]])
+
+ggplot() +
+  geom_spatraster(data = all_diff) +
+  geom_spatvector(data = rmi_eez_proj, fill = NA) +
+  scale_fill_gradient2(low = "blue", mid = "white", high = "red",
+                       midpoint = 0, na.value = "transparent") +
+  labs(title = "All tuna fishing: El Niño minus La Niña",
+       subtitle = "Red = more fishing in El Niño years, Blue = more in La Niña years",
+       fill = "Fishing hours") +
+  theme_void() + big_legend
+```
+
+Fishing hours are how many hours boats spent fishing in each square during a year. During El Niño years, there was more fishing in the south. During La Niña years, there was more fishing in the north and northeast. So during El Niño, tuna fishing shifts south.
+
+## Do the two boat types respond differently?
+
+To answer the second part of my question, I made the same map for each boat type separately.
+
+```{r}
+#| fig-width: 8
+#| fig-height: 6
+
+ps_diff <- mean(purse_seine[[el_nino_years]]) - mean(purse_seine[[la_nina_years]])
+ll_diff <- mean(longline[[el_nino_years]])    - mean(longline[[la_nina_years]])
+
+# Purse seine
+ggplot() +
+  geom_spatraster(data = ps_diff) +
+  geom_spatvector(data = rmi_eez_proj, fill = NA) +
+  scale_fill_gradient2(low = "blue", mid = "white", high = "red",
+                       midpoint = 0, na.value = "transparent") +
+  labs(title = "Purse seine: El Niño minus La Niña", fill = "Fishing hours") +
+  theme_void() + big_legend
+
+# Longline
+ggplot() +
+  geom_spatraster(data = ll_diff) +
+  geom_spatvector(data = rmi_eez_proj, fill = NA) +
+  scale_fill_gradient2(low = "blue", mid = "white", high = "red",
+                       midpoint = 0, na.value = "transparent") +
+  labs(title = "Longline: El Niño minus La Niña", fill = "Fishing hours") +
+  theme_void() + big_legend
+```
+
+For longline vessels, there was more fishing in the south during El Niño and more in the north and northeast during La Niña, the same pattern as the combined map. For purse seine vessels, the changes were small and patchy, with no clear pattern. So the two boat types did respond differently: longline vessels shifted south during El Niño, while purse seine vessels stayed about the same.
+
+This bar graph shows the average yearly fishing hours in the whole EEZ, in El Niño and La Niña years, for each boat type.
+
+```{r}
+# Total fishing hours in the whole EEZ, for each year and boat type
+totals <- tibble(
+  year        = years,
+  purse_seine = global(purse_seine, "sum", na.rm = TRUE)$sum,
+  longline    = global(longline, "sum", na.rm = TRUE)$sum
+) |>
+  left_join(oni_year, by = "year") |>
+  filter(phase != "Neutral") |>
+  pivot_longer(c(purse_seine, longline), names_to = "boat", values_to = "hours") |>
+  group_by(phase, boat) |>
+  summarise(hours = mean(hours), .groups = "drop")
+
+ggplot(totals, aes(x = boat, y = hours, fill = phase)) +
+  geom_col(position = "dodge") +
+  scale_fill_manual(values = c("El Niño" = "red", "La Niña" = "blue")) +
+  scale_x_discrete(labels = c(longline = "Longline", purse_seine = "Purse seine")) +
+  labs(title = "Average yearly fishing hours in the RMI EEZ",
+       x = NULL, y = "Fishing hours", fill = NULL) +
+  theme_minimal() + big_legend
+```
+
+# Discussion and Conclusion
+
+My question was whether tuna fishing changes location between El Niño and La Niña years, and whether purse seine and longline vessels respond differently. The answer to both is yes. During El Niño years, fishing shifted south, and during La Niña years, there was more fishing in the north and northeast. This shift came from longline vessels, while purse seine vessels stayed in about the same place. I expected fishing to move east during El Niño, but the bigger change was north–south. This matters to my people because tuna fishing is one of the RMI's main ways of making money, and knowing where vessels fish can help manage our ocean.
+
+## Limitations:
+
+- I only did 9 years, with two El Niño years and two La Niña years.
+
+- Global Fishing Watch shows 'apparent' fishing, meaning vessels that turn off their trackers are missed.
+
+- The oceandatr package I used only gives yearly totals, but El Niño is usually recorded monthly.
+
+## Things I could do next:
+
+- Use monthly data to match El Niño timing better.
+
+- Add more years.
+
+- Compare my results with MIMRA catch and logbook data.
+
+# References
+
+1. Pacific Community (SPC). Climate variability and climate change impacts on oceanic fisheries: Marshall Islands. <https://spccfpstore1.blob.core.windows.net/digitallibrary-docs/files/fc/fc9f6f2a8b3dcf08a6ca7bf9a7171aa8.pdf>
+2. Impact of Abnormal Climatic Events on the CPUE of Yellowfin Tuna Fishing in the Central and Western Pacific (2022). *Sustainability*. <https://mdpi.com/2071-1050/14/3/1217>
+3. Wu et al. Spatially varying coefficients improve discrete choice models for tuna purse seine fisheries in the Western–Central Pacific. *ICES Journal of Marine Science*. <https://repository.library.noaa.gov/view/noaa/71287/noaa_71287_DS1.pdf>
+4. Kroodsma et al. (2018). Tracking the global footprint of fisheries. *Science*. <https://mail.tunaresearch.org/reprints/Science_Kroodsma_et_al_2018.pdf>
+5. Bell et al. (2021). Pathways to sustaining tuna-dependent Pacific Island economies during climate change. *Nature Sustainability*. <https://library.sprep.org/sites/default/files/2021-08/pathways-sustaining-tuna-oceania-climate-change.pdf>
+6. Flower & Burns. Predicting fishing effort in Micronesia (oceandatr tutorial). <https://emlab-ucsb.github.io/oceandatr/articles/fishing_prediction.html>
+7. NOAA Climate Prediction Center, Oceanic Niño Index. <https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso/oni/v6/>
+8. NOAA Fisheries. Fishing Gear: Purse Seines and Fishing Gear: Pelagic Longlines (images). <https://www.fisheries.noaa.gov/national/bycatch/fishing-gear-purse-seines>, <https://www.fisheries.noaa.gov/national/fishing-gear-pelagic-longlines>
+9. Pacific Data Hub. Republic of the Marshall Islands maritime boundary treaties. <https://pacificdata.org/data/dataset/republic-of-the-marshall-islands-maritime-boundary-treaties>
