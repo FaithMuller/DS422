@@ -214,9 +214,7 @@ ggplot() +
   theme_void() + big_legend
 ```
 
-In 2019, an El Niño year, fishing was more spread out, with fewer busy spots than in the other years. One possible reason is that tuna move around more during El Niño, so boats spread out to find them. Tuna can also swim out of the RMI EEZ into nearby countries' waters, like Kiribati and the Federated States of Micronesia, and my data can't see fishing outside the RMI EEZ. In 2023, the other El Niño year, there was a lot of fishing in the south, so most of the red in the south on the next map comes from 2023.
-
-In the La Niña years, 2021 and 2022, there were two busy spots: one in the northeast and one in the south. Both years looked very similar, which means fishing during La Niña went back to the same places. The northeast spot was much busier in La Niña years than in 2023. One possible reason is that during La Niña, the warm water that tuna like stays farther west, closer to the Marshall Islands, so boats can find tuna in more places inside the RMI EEZ.
+In all 4 years, the north had almost no fishing, and most fishing was in the middle and south of the EEZ. In 2019, an El Niño year, fishing was spread out across the middle and south, with one busy spot in the northeast. In 2023, the other El Niño year, the south was much busier than in any other year. In the La Niña years, 2021 and 2022, there were two busy spots: one in the northeast and one in the south. The northeast spot was busiest in the La Niña years, and the south was busiest in 2023.
 
 ## Change detection: El Niño vs. La Niña
 
@@ -279,7 +277,7 @@ ggplot() +
   theme_void() + big_legend
 ```
 
-For longline vessels, there was more fishing in the south during El Niño and more in the north and northeast during La Niña, the same pattern as the combined map. For purse seine vessels, the changes were small and patchy, with no clear pattern. So the two boat types did respond differently: longline vessels shifted south during El Niño, while purse seine vessels stayed about the same.
+These maps use the same colors as the main map. Red means boats fished more there in El Niño years, and purple means they fished more there in La Niña years. For longline vessels, there was more fishing in the south during El Niño and more in the northeast during La Niña, the same pattern as the main map. For purse seine vessels, the colors were light and patchy, with no clear pattern. So the two boat types did respond differently: longline vessels moved between the south and the northeast, while purse seine vessels stayed in about the same places.
 
 This bar graph shows the average yearly fishing hours in the whole EEZ, in El Niño and La Niña years, for each boat type.
 
